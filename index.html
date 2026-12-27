@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en" dir="ltr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Push-Up Rhythm</title>
+<meta name="claude:search" content="A push-up rhythm workout game with several levels. Follow falling tiles and move with an animated 3D muscle figure.">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;background:#02070d;color:#fff;font-family:Cairo,sans-serif}
+canvas{display:block;width:100%;height:100%;max-width:520px;margin:auto;touch-action:none}
+#m{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;gap:10px;padding:24px;background:#02070dee;max-width:420px;margin:auto;overflow:auto}
+h1{margin:0;font-size:2.2rem}p{margin:0;color:#9cc4e8}
+button{font:900 1.05rem Cairo,sans-serif;padding:12px;border:1px solid #3b82c4;border-radius:8px;background:#0b3358;color:#fff}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="m"><h1>Push-Up Rhythm</h1><p id="t">Stand your phone on the floor about 1.5 m in front of you so it sees your shoulders and hands. Start each level with arms straight. The video stays on your phone. Warm up first and stop if you feel pain.</p><div id="l" style="display:grid;gap:8px"></div></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script>
+const C=document.getElementById('c'),g=C.getContext('2d'),M=document.getElementById('m');
+
+const K={d:['Down',1,1,1,0],l:['Left',0,1,1,0],r:['Right',2,1,1,0],h:['Hold down',1,1,1,2.5],hl:['Hold left',0,1,1,2.5],hr:['Hold right',2,1,1,2.5],w:['Wide',1,1,1.45,0],n:['Diamond',1,1,.25,0],s:['Slow down',1,1,1,4],half:['Half rep',1,.5,1,0],p:['Plank',1,.1,1,6]};
+const L=[['Beginner','d d d half half d h d',3.2],['Sides','d l r d hl hr l r d p',2.9],['Grips','w w n n d s w n h p',2.8],['Beast','d l r w n s hl hr half half n w h p',2.3],['Endurance','s h s hl s hr p w h n h d l r p',2.4],['Final','d l r d l r w n hl hr s half half d d p h l r d p',1.9]];
+let W,H,run=null,AC;
+function size(){const d=devicePixelRatio||1;W=C.clientWidth;H=C.clientHeight;C.width=W*d;C.height=H*d;g.setTransform(d,0,0,d,0,0);}
+onresize=size;size();
+function beep(f){try{AC=AC||new AudioContext();const o=AC.createOscillator(),a=AC.createGain();o.frequency.value=f;a.gain.setValueAtTime(.12,AC.currentTime);a.gain.exponentialRampToValueAtTime(.001,AC.currentTime+.15);o.connect(a).connect(AC.destination);o.start();o.stop(AC.currentTime+.16)}catch(e){}}
+let mus;
+function tone(f,dur,vol,type,end){const o=AC.createOscillator(),a=AC.createGain(),t=AC.currentTime;o.type=type;o.frequency.setValueAtTime(f,t);if(end)o.frequency.exponentialRampToValueAtTime(end,t+dur);a.gain.setValueAtTime(vol,t);a.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(a).connect(AC.destination);o.start(t);o.stop(t+dur)}
+
+function music(speed){clearInterval(mus);let i=0;mus=setInterval(()=>{try{if(i%2==0)tone(130,.22,.35,'sine',40);else tone(7000,.04,.03,'square');tone([55,55,65,49][(i>>3)%4],.18,.07,'sawtooth');if(i%8==6)tone([440,523,392,330][(i>>3)%4],.3,.05,'triangle');i++}catch(e){}},speed*90)}
+L.forEach((v,i)=>{const b=document.createElement('button');b.textContent=`Level ${i+1}: ${v[0]}`;b.onclick=async()=>{AC=AC||new AudioContext();if(!await startCam())return;top0=0;let t=4;const n=v[1].split(' ').map(k=>{const q={k:K[k],t};t+=v[2]+K[k][4];return q});run={n,end:t,t0:performance.now(),score:0};M.style.display='none';beep(600);music(v[2])};document.getElementById('l').append(b)});
+
+const vid=document.createElement('video');vid.muted=true;vid.playsInline=true;
+vid.style.cssText='position:fixed;right:8px;top:calc(8px + env(safe-area-inset-top,0px));width:96px;transform:scaleX(-1);border-radius:8px;display:none';document.body.append(vid);
+let pose,top0=0,state=null,msg='Loading camera',ready=false;
+async function startCam(){if(ready)return true;try{
+const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+vid.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});await vid.play();vid.style.display='block';
+const v=await import(base+'/vision_bundle.mjs');
+pose=await v.PoseLandmarker.createFromOptions(await v.FilesetResolver.forVisionTasks(base+'/wasm'),{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'VIDEO'});
+ready=true;setInterval(track,66);return true}catch(e){alert('Camera could not start. Open this file from an https address and allow the camera. '+e.message);return false}}
+function track(){if(vid.readyState<2)return;const p=pose.detectForVideo(vid,performance.now()).landmarks[0];
+if(!p||[11,12,15,16].some(i=>p[i].visibility<.5)){state=null;msg='Show your shoulders and hands';return}
+const k=vid.videoHeight/vid.videoWidth,sw=Math.hypot(p[11].x-p[12].x,(p[11].y-p[12].y)*k)||1,
+h=((p[15].y+p[16].y)/2-(p[11].y+p[12].y)/2)*k/sw,off=((p[11].x+p[12].x)-(p[15].x+p[16].x))/2/sw;
+top0=Math.max(top0,h);if(top0<.5){state=null;msg='Start with arms straight';return}
+state={d:1-h/top0,lane:off>.25?0:off<-.25?2:1,grip:Math.abs(p[15].x-p[16].x)/sw};msg=state.d>.3?'Down':'Up';judge()}
+let armed=true,last=0;
+function judge(){const now=performance.now(),dt=Math.min(.2,(now-last)/1000);last=now;if(!run)return;
+if(state.d<.15)armed=true;const t=(now-run.t0)/1000,q=run.n.find(q=>!q.hit&&t>q.t-.6&&t<q.t+q.k[4]+.8);if(!q)return;
+const[name,lane,depth,grip,hold]=q.k,plank=name=='Plank';
+const ok=(plank?state.d<.2:state.d>(depth<1?.18:.35)&&armed)&&state.lane==lane&&(grip>1?state.grip>1.6:grip<1?state.grip<.7:true);
+if(!ok)return;q.held=(q.held||0)+dt;if(q.held>=hold*.6){q.hit=1;run.score++;if(!plank)armed=false;beep(900)}}
+function poly(a,f,s){g.beginPath();a.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();g.fillStyle=f;g.fill();if(s){g.strokeStyle=s;g.stroke()}}
+
+const R=new THREE.WebGLRenderer({alpha:true,antialias:true}),S=new THREE.Scene(),cam=new THREE.PerspectiveCamera(32,1,.1,50);
+R.setPixelRatio(Math.min(2,devicePixelRatio||1));cam.position.set(0,2.7,7.2);cam.lookAt(0,.75,0);
+S.add(new THREE.HemisphereLight(0x9fcfff,0x050508,.65));
+for(const[c,i,x,y,z]of[[0xffffff,.8,1,4,5],[0x66bbff,1.6,-5,3,-3],[0xffffff,1.2,5,3,-3]]){const l=new THREE.DirectionalLight(c,i);l.position.set(x,y,z);S.add(l)}
+const mat=(c,e=0)=>new THREE.MeshStandardMaterial({color:c,roughness:.38,metalness:.35,emissive:e});
+const SK=mat(0x3b424c),DK=mat(0x14171c),RED=mat(0xc92a1e,0x550500),FIB=mat(0xff6a55,0x881008),UP=new THREE.Vector3(0,1,0);
+const mesh=(geo,m)=>{const o=new THREE.Mesh(geo,m);S.add(o);return o};
+const ball=m=>mesh(new THREE.SphereGeometry(1,28,20),m);
+function seg(r1,r2,m){const o=[mesh(new THREE.CylinderGeometry(r2,r1,1,20,1,true),m),ball(m),ball(m)];o[1].scale.setScalar(r1);o[2].scale.setScalar(r2);return(a,b)=>{const v=b.clone().sub(a);o[0].position.copy(a).addScaledVector(v,.5);o[0].scale.y=v.length();o[0].quaternion.setFromUnitVectors(UP,v.normalize());o[1].position.copy(a);o[2].position.copy(b)}}
+const V=(x,y,z)=>new THREE.Vector3(x,y,z),put=(o,p,x,y,z,rz=0)=>{o.position.copy(p);o.scale.set(x,y,z);o.rotation.z=rz};
+const arms=[-1,1].map(s=>({s,up:seg(.25,.17,SK),lo:seg(.18,.09,SK),delt:ball(SK),bi:ball(RED),tri:ball(RED),pec:ball(RED),lat:ball(RED),fib:[0,1,2,3].map(()=>seg(.014,.008,FIB)),fin:[0,1,2,3,4].map(()=>seg(.045,.028,SK)),th:seg(.27,.16,SK),sh:seg(.16,.08,DK)}));
+const torso=seg(.36,.52,DK),neck=seg(.19,.15,SK),head=ball(DK),abs=[0,1,2,3,4,5].map(()=>ball(RED));
+function body(depth,side,grip){const x=side*.38,y=1.62-depth*.88,C0=V(x,y,.1),hip=V(x*.4,.75-depth*.22,-1.7);
+torso(hip,C0);neck(V(x,y+.15,.35),V(x*1.1,y+.38-depth*.1,.65));put(head,V(x*1.2,y+.52-depth*.18,.8),.27,.34,.31,-side*.15);
+for(const a of arms){const s=a.s,sh=V(x+s*.7,y+.05,.1),hand=V(s*(.35+.9*grip),.08,.35),el=sh.clone().lerp(hand,.5).add(V(s*(.1+depth*.55),depth*.12,-depth*.35));
+a.up(sh,el);a.lo(el,hand);put(a.delt,sh,.31,.29,.3);
+const mid=sh.clone().lerp(el,.5);put(a.bi,mid.clone().add(V(0,0,.13)),.14,.27,.13,s*.6);put(a.tri,mid.add(V(s*.1,0,-.05)),.15,.3,.13,s*.6);
+const p=V(x+s*.29,y-.08,.46);put(a.pec,p,.36,.24,.2,s*.2);put(a.lat,V(x+s*.5,y-.28,-.2),.17,.34,.28,-s*.5);
+a.fib.forEach((f,i)=>f(V(x+s*.04,y+.04-i*.09,.66),V(x+s*.58,y+.07-i*.03,.52)));
+a.fin.forEach((f,i)=>f(hand,V(hand.x+(i-2)*.09+s*.04,.03,.66-Math.abs(i-2)*.05)));
+const knee=V(s*.3,.45,-2.7);a.th(hip.clone().add(V(s*.2,0,0)),knee);a.sh(knee,V(s*.3,.15,-3.8))}
+abs.forEach((o,i)=>put(o,V(x*(.8-(i>>1)*.15)+(i%2?.13:-.13),y-.4-(i>>1)*.14,.36-(i>>1)*.2),.12,.09,.09));
+RED.emissive.setRGB(.2+depth*.35,.01,0);
+const h=H*.56;R.render(S,cam);g.drawImage(R.domElement,0,H-h,W,h)}
+R.setSize(W,H*.56,false);cam.aspect=W/(H*.56);cam.updateProjectionMatrix();onresize=()=>{size();R.setSize(W,H*.56,false);cam.aspect=W/(H*.56);cam.updateProjectionMatrix()};
+let cur={d:0,s:0,g:1};
+function frame(now){const t=run?(now-run.t0)/1000:now/1000;let act=null,next=null;
+if(run){act=run.n.find(q=>t>q.t-.6&&t<q.t+q.k[4]+.5);next=run.n.find(q=>q.t+q.k[4]>t)}
+const plank=act&&act.k[0]=='Plank';
+const bg=g.createRadialGradient(W/2,H*.3,10,W/2,H*.35,H*.7);bg.addColorStop(0,plank?'#c31616':'#1277bd');bg.addColorStop(1,'#02070d');g.fillStyle=bg;g.fillRect(0,0,W,H);
+const top=H*.22,bot=H*.46,X=(l,p)=>W/2+(l-1.5)*W*(.09+.17*p),Y=p=>top+(bot-top)*p;
+g.lineWidth=1;for(let i=0;i<3;i++)for(let j=0;j<4;j++){const a=j/4,b=(j+1)/4;poly([[X(i,a),Y(a)],[X(i+1,a),Y(a)],[X(i+1,b),Y(b)],[X(i,b),Y(b)]],act&&j==3&&act.k[1]==i?'#ffffff66':'#ffffff0d','#bfe3ff66')}
+if(run)for(const q of run.n){const p=1-(q.t-t)/3.5,len=q.k[4]/3.5,a=Math.max(0,p-len),b=Math.min(1,p);if(b<=0||p-len>1)continue;const i=q.k[1],col=q.k[0]=='Plank'?'#ff4a3d':'#bfe3ff';
+if(len)poly([[X(i,a),Y(a)],[X(i+1,a),Y(a)],[X(i+1,b),Y(b)],[X(i,b),Y(b)]],col+'55');
+poly([[X(i,b),Y(b)-9],[X(i+1,b),Y(b)-9],[X(i+1,b),Y(b)],[X(i,b),Y(b)]],q.hit?'#4ade80':'#fff');
+g.fillStyle='#fff';g.textAlign='center';g.font=`900 ${10+7*b}px Cairo`;g.fillText(q.k[0],(X(i,b)+X(i+1,b))/2,Y(b)-13)}
+let d=.1,s=0,gr=1;
+if(act&&t>act.t-.6){const k=act.k,into=(t-(act.t-.6))/(k[4]&&k[0]=='Slow down'?k[4]:.6),out=(act.t+k[4]+.5-t)/.5;d=k[2]*Math.max(0,Math.min(1,into,out));s=k[1]-1;gr=k[3]}
+else if(next)gr=next.k[3];
+if(!run)d=.5+.5*Math.sin(t*2);
+cur.d+=(d-cur.d)*.2;cur.s+=(s-cur.s)*.12;cur.g+=(gr-cur.g)*.1;
+body(cur.d,cur.s,cur.g);
+if(run){const done=run.n.filter(q=>q.t+q.k[4]<t).length;
+g.fillStyle='#fff';g.textAlign='left';g.font='900 52px Cairo';g.fillText(done,18,62);g.font='600 13px Cairo';g.fillText(`of ${run.n.length} reps, counted: ${run.score}`,18,84);
+g.textAlign='center';g.font=`900 ${Math.min(40,W*.1)}px Cairo`;const hold=act&&t>act.t&&act.k[4];
+g.fillText(t<3?String(3-Math.floor(t)):t<4?'Go':next?next.k[0]+(hold?' '+Math.ceil(act.t+act.k[4]-t):''):'',W/2,H*.17);
+if(t>run.end+1){document.getElementById('t').textContent=`Level complete! ${run.n.length} moves, ${run.score} reps on beat. Rest a minute, then pick the next one.`;M.style.display='flex';run=null;clearInterval(mus)}}
+if(run){g.font='600 16px Cairo';g.textAlign='center';g.fillText(msg,W/2,H*.5)}
+requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+</script></body></html>
